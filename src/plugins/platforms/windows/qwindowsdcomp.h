@@ -8,6 +8,8 @@
 // 用 flip-model composition swapchain + 预乘 alpha 交给 DWM 在 GPU 上合成。
 // 窗口本身必须带 WS_EX_NOREDIRECTIONBITMAP（没有 redirection surface），否则 DWM 会用
 // 窗口自己的表面盖住 visual —— 见 qwindowswindow.cpp 里的窗口创建分支。
+//
+// visual 树形如：root（无内容）→ [背景 visual（可选，应用方挂视频）, UI visual（Qt 内容）]
 
 #ifndef QWINDOWSDCOMP_H
 #define QWINDOWSDCOMP_H
@@ -17,7 +19,6 @@
 
 QT_BEGIN_NAMESPACE
 
-// 前置声明，避免把 d3d11/dcomp 头带进 Qt 的公共头
 struct MyDockDcompPrivate;
 
 class MyDockDcomp
@@ -30,14 +31,22 @@ public:
     MyDockDcomp &operator=(const MyDockDcomp &) = delete;
 
     // 把整窗位图的 dirtyRect 区域送到屏幕上；targetSize 是该位图的像素尺寸。
-    // 返回 false 表示这张窗口用不了 DComp（调用方回退到 ULW/BitBlt 路径）。
+    // 返回 false 表示这次没送上去（调用方可以让 Qt 走回退路径）。
     bool present(HWND hwnd, const QImage &image, const QSize &targetSize, const QRect &dirtyRect);
+
+    // 在 UI visual 之下插一个空 visual 给应用方挂视频（返回 IDCompositionVisual*，
+    // 失败返回 nullptr）。调用方用 SetContent 挂自己的 composition swapchain。
+    void *createBackgroundVisual(HWND hwnd);
+
+    // 这个窗口用的 D3D11 设备（应用方要用同一台设备建 composition swapchain）
+    void *d3dDevice(HWND hwnd);
 
     void release();
 
 private:
     bool ensureDevice();
-    bool ensureTarget(HWND hwnd, const QSize &size);
+    bool ensureComposition(HWND hwnd);
+    bool ensureSwapChain(const QSize &size);
     bool ensureStaging(const QSize &size);
 
     MyDockDcompPrivate *d = nullptr;

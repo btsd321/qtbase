@@ -59,7 +59,7 @@ void QWindowsBackingStore::flush(QWindow *window, const QRegion &region,
     // alpha 呈现，只上传损坏区域所在的行。
     if (rw->isDcomp()) {
         const QRect dirtyRect = br.translated(offset);
-        if (!m_dcomp.present(rw->handle(), m_image->image(), m_image->image().size(), dirtyRect))
+        if (!rw->dcomp().present(rw->handle(), m_image->image(), m_image->image().size(), dirtyRect))
             qCWarning(lcQpaBackingStore) << "DComp present failed";
         return;
     }

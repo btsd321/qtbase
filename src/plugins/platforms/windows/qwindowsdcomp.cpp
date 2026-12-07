@@ -26,18 +26,21 @@ struct MyDockDcompPrivate
     ComPtr<ID3D11DeviceContext> context;
     ComPtr<IDCompositionDevice> dcomp;
     ComPtr<IDCompositionTarget> target;
-    ComPtr<IDCompositionVisual> visual;
+    ComPtr<IDCompositionVisual> root;      // 容器：本身没有内容
+    ComPtr<IDCompositionVisual> uiVisual;  // Qt 内容（backing store 的位图）
     ComPtr<IDXGISwapChain1> swapChain;
     ComPtr<ID3D11Texture2D> backBuffer;
     ComPtr<ID3D11Texture2D> staging;
     HWND hwnd = nullptr;
     QSize size;
+    QSize textureSize;
 
     void resetTarget()
     {
         backBuffer.Reset();
         swapChain.Reset();
-        visual.Reset();
+        uiVisual.Reset();
+        root.Reset();
         target.Reset();
         dcomp.Reset();
         staging.Reset();
@@ -71,7 +74,7 @@ bool MyDockDcomp::ensureDevice()
     if (d->device)
         return true;
     // BGRA 支持必须开：composition swapchain 的格式是 B8G8R8A8_UNORM
-    UINT flags = D3D11_CREATE_DEVICE_BGRA_SUPPORT;
+    const UINT flags = D3D11_CREATE_DEVICE_BGRA_SUPPORT;
     const D3D_FEATURE_LEVEL levels[] = {D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0};
     D3D_FEATURE_LEVEL level = D3D_FEATURE_LEVEL_11_0;
     const HRESULT hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, flags, levels,
@@ -84,41 +87,69 @@ bool MyDockDcomp::ensureDevice()
     return true;
 }
 
-bool MyDockDcomp::ensureTarget(HWND hwnd, const QSize &size)
+bool MyDockDcomp::ensureComposition(HWND hwnd)
 {
-    if (d->visual && d->hwnd == hwnd && d->size == size && d->swapChain)
+    if (d->root && d->hwnd == hwnd)
         return true;
-    if (d->hwnd != hwnd || !d->visual) {
-        d->resetTarget();
-        if (!ensureDevice())
-            return false;
-        ComPtr<IDXGIDevice> dxgiDevice;
-        if (FAILED(d->device.As(&dxgiDevice)))
-            return false;
-        HRESULT hr = DCompositionCreateDevice(dxgiDevice.Get(), IID_PPV_ARGS(&d->dcomp));
-        if (FAILED(hr)) {
-            qCWarning(lcQpaDcomp) << "DCompositionCreateDevice failed" << Qt::hex << hr;
-            return false;
-        }
-        // topmost=TRUE：这个窗口没有 redirection surface，visual 就是窗口的全部内容
-        hr = d->dcomp->CreateTargetForHwnd(hwnd, TRUE, &d->target);
-        if (FAILED(hr)) {
-            qCWarning(lcQpaDcomp) << "CreateTargetForHwnd failed" << Qt::hex << hr;
-            d->resetTarget();
-            return false;
-        }
-        if (FAILED(d->dcomp->CreateVisual(&d->visual))
-            || FAILED(d->target->SetRoot(d->visual.Get()))) {
-            qCWarning(lcQpaDcomp) << "DComp visual setup failed";
-            d->resetTarget();
-            return false;
-        }
-        d->hwnd = hwnd;
+    d->resetTarget();
+    if (!ensureDevice())
+        return false;
+    ComPtr<IDXGIDevice> dxgiDevice;
+    if (FAILED(d->device.As(&dxgiDevice)))
+        return false;
+    HRESULT hr = DCompositionCreateDevice(dxgiDevice.Get(), IID_PPV_ARGS(&d->dcomp));
+    if (FAILED(hr)) {
+        qCWarning(lcQpaDcomp) << "DCompositionCreateDevice failed" << Qt::hex << hr;
+        return false;
     }
+    // topmost=TRUE：这个窗口没有 redirection surface，visual 树就是窗口的全部内容
+    hr = d->dcomp->CreateTargetForHwnd(hwnd, TRUE, &d->target);
+    if (FAILED(hr)) {
+        qCWarning(lcQpaDcomp) << "CreateTargetForHwnd failed" << Qt::hex << hr;
+        d->resetTarget();
+        return false;
+    }
+    if (FAILED(d->dcomp->CreateVisual(&d->root)) || FAILED(d->dcomp->CreateVisual(&d->uiVisual))
+        || FAILED(d->target->SetRoot(d->root.Get()))
+        || FAILED(d->root->AddVisual(d->uiVisual.Get(), TRUE, nullptr))) {
+        qCWarning(lcQpaDcomp) << "DComp visual setup failed";
+        d->resetTarget();
+        return false;
+    }
+    d->hwnd = hwnd;
+    return true;
+}
 
+void *MyDockDcomp::createBackgroundVisual(HWND hwnd)
+{
+    if (hwnd == nullptr || !ensureComposition(hwnd))
+        return nullptr;
+    ComPtr<IDCompositionVisual> background;
+    if (FAILED(d->dcomp->CreateVisual(&background)))
+        return nullptr;
+    // insertBelow = uiVisual：应用方的视频层在 Qt 内容之下、桌面之上
+    if (FAILED(d->root->AddVisual(background.Get(), FALSE, d->uiVisual.Get())))
+        return nullptr;
+    d->dcomp->Commit();
+    // 交给调用方：AddRef 后返回裸指针（COM 语义）
+    IDCompositionVisual *raw = background.Get();
+    raw->AddRef();
+    return raw;
+}
+
+void *MyDockDcomp::d3dDevice(HWND hwnd)
+{
+    if (hwnd == nullptr || !ensureComposition(hwnd))
+        return nullptr;
+    return d->device.Get();
+}
+
+bool MyDockDcomp::ensureSwapChain(const QSize &size)
+{
     if (d->swapChain && d->size == size)
         return true;
-
+    if (!d->dcomp)
+        return false;
     // 尺寸变化：重建 composition swapchain（预乘 alpha，两张缓冲）
     d->backBuffer.Reset();
     d->swapChain.Reset();
@@ -140,14 +171,14 @@ bool MyDockDcomp::ensureTarget(HWND hwnd, const QSize &size)
     desc.AlphaMode = DXGI_ALPHA_MODE_PREMULTIPLIED;
     desc.Scaling = DXGI_SCALING_STRETCH;
     HRESULT hr = factory->CreateSwapChainForComposition(d->device.Get(), &desc, nullptr,
-                                                        &d->swapChain);
+                                                       &d->swapChain);
     if (FAILED(hr)) {
         qCWarning(lcQpaDcomp) << "CreateSwapChainForComposition failed" << Qt::hex << hr;
         d->swapChain.Reset();
         return false;
     }
     if (FAILED(d->swapChain->GetBuffer(0, IID_PPV_ARGS(&d->backBuffer)))
-        || FAILED(d->visual->SetContent(d->swapChain.Get()))) {
+        || FAILED(d->uiVisual->SetContent(d->swapChain.Get()))) {
         qCWarning(lcQpaDcomp) << "composition swapchain setup failed";
         d->backBuffer.Reset();
         d->swapChain.Reset();
@@ -159,7 +190,7 @@ bool MyDockDcomp::ensureTarget(HWND hwnd, const QSize &size)
 
 bool MyDockDcomp::ensureStaging(const QSize &size)
 {
-    if (d->staging && d->size == size)
+    if (d->staging && d->textureSize == size)
         return true;
     d->staging.Reset();
     D3D11_TEXTURE2D_DESC desc = {};
@@ -177,6 +208,7 @@ bool MyDockDcomp::ensureStaging(const QSize &size)
         qCWarning(lcQpaDcomp) << "staging texture failed" << Qt::hex << hr;
         return false;
     }
+    d->textureSize = size;
     return true;
 }
 
@@ -185,9 +217,7 @@ bool MyDockDcomp::present(HWND hwnd, const QImage &image, const QSize &targetSiz
 {
     if (hwnd == nullptr || image.isNull() || targetSize.isEmpty())
         return false;
-    if (!ensureTarget(hwnd, targetSize))
-        return false;
-    if (!ensureStaging(targetSize))
+    if (!ensureComposition(hwnd) || !ensureSwapChain(targetSize) || !ensureStaging(targetSize))
         return false;
 
     // backing store 的格式是 ARGB32_Premultiplied：内存里就是 B,G,R,A 顺序，正好对上
@@ -204,10 +234,10 @@ bool MyDockDcomp::present(HWND hwnd, const QImage &image, const QSize &targetSiz
     D3D11_MAPPED_SUBRESOURCE mapped = {};
     if (FAILED(d->context->Map(d->staging.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped)))
         return false;
-    // 只拷 dirty 区域的行：定位在整幅里的行偏移上
+    // 只拷 dirty 区域的行：按行从源位图取，落到目标对应行偏移上
     auto *dstBase = static_cast<uchar *>(mapped.pData);
     for (int y = area.top(); y <= area.bottom(); ++y) {
-        const uchar *srcRow = src.constScanLine(y) + area.left() * 4;
+        const uchar *srcRow = src.constScanLine(y) + qsizetype(area.left()) * 4;
         memcpy(dstBase + qsizetype(y) * mapped.RowPitch + qsizetype(area.left()) * 4, srcRow,
                qsizetype(area.width()) * 4);
     }
@@ -220,7 +250,7 @@ bool MyDockDcomp::present(HWND hwnd, const QImage &image, const QSize &targetSiz
     box.bottom = UINT(area.bottom() + 1);
     box.front = 0;
     box.back = 1;
-    d->context->CopySubresourceRegion(d->backBuffer.Get(), 0, box.left, box.top, 0,
+    d->context->CopySubresourceRegion(d->backBuffer.Get(), 0, area.left(), area.top(), 0,
                                       d->staging.Get(), 0, &box);
 
     if (FAILED(d->swapChain->Present(0, 0))) {

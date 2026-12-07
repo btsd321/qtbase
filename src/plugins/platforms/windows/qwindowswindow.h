@@ -9,6 +9,7 @@
 #include <QtCore/qpointer.h>
 #include "qwindowsapplication.h"
 #include "qwindowscursor.h"
+#include "qwindowsdcomp.h"
 
 #include <qpa/qplatformwindow.h>
 #include <qpa/qplatformwindow_p.h>
@@ -313,6 +314,8 @@ public:
     static bool setWindowLayered(HWND hwnd, Qt::WindowFlags flags, bool hasAlpha, qreal opacity);
     bool isLayered() const;
     bool isDcomp() const;
+    // my_dock fork：这个窗口的 DirectComposition 承载（backing store 与视频层共用）
+    MyDockDcomp &dcomp() { return m_dcomp; }
 
     HDC getDC();
     void releaseDC();
@@ -384,6 +387,7 @@ private:
     void correctWindowPlacement(WINDOWPLACEMENT &windowPlacement);
 
     mutable QWindowsWindowData m_data;
+    MyDockDcomp m_dcomp;
     QPointer<QWindowsMenuBar> m_menuBar;
     mutable unsigned m_flags = WithinCreate;
     HDC m_hdc = nullptr;

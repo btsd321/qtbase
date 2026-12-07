@@ -25,7 +25,9 @@ enum ResourceType {
     GlHandleType,
     GetDCType,
     ReleaseDCType,
-    VkSurface
+    VkSurface,
+    DcompVideoVisual,
+    DcompDevice
 };
 
 static int resourceType(const QByteArray &key)
@@ -36,7 +38,9 @@ static int resourceType(const QByteArray &key)
         "glhandle",
         "getdc",
         "releasedc",
-        "vkSurface"
+        "vkSurface",
+        "dcompvideovisual",
+        "dcompdevice"
     };
     const char ** const end = names + sizeof(names) / sizeof(names[0]);
     const char **result = std::find(names, end, key);
@@ -55,6 +59,11 @@ void *QWindowsNativeInterface::nativeResourceForWindow(const QByteArray &resourc
     int type = resourceType(resource);
     if (type == HandleType)
         return bw->handle();
+    // my_dock fork：把「Qt 内容之下」的 DComp visual 交给应用方挂视频层
+    if (type == DcompDevice)
+        return bw->isDcomp() ? bw->dcomp().d3dDevice(bw->handle()) : nullptr;
+    if (type == DcompVideoVisual)
+        return bw->isDcomp() ? bw->dcomp().createBackgroundVisual(bw->handle()) : nullptr;
     switch (window->surfaceType()) {
     case QWindow::RasterSurface:
         if (type == GetDCType)
