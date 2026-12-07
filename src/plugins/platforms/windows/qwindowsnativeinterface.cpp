@@ -27,7 +27,8 @@ enum ResourceType {
     ReleaseDCType,
     VkSurface,
     DcompVideoVisual,
-    DcompDevice
+    DcompDevice,
+    DcompCompositionDevice
 };
 
 static int resourceType(const QByteArray &key)
@@ -40,7 +41,8 @@ static int resourceType(const QByteArray &key)
         "releasedc",
         "vkSurface",
         "dcompvideovisual",
-        "dcompdevice"
+        "dcompdevice",
+        "dcompcompositiondevice"
     };
     const char ** const end = names + sizeof(names) / sizeof(names[0]);
     const char **result = std::find(names, end, key);
@@ -62,6 +64,8 @@ void *QWindowsNativeInterface::nativeResourceForWindow(const QByteArray &resourc
     // my_dock fork：把「Qt 内容之下」的 DComp visual 交给应用方挂视频层
     if (type == DcompDevice)
         return bw->isDcomp() ? bw->dcomp().d3dDevice(bw->handle()) : nullptr;
+    if (type == DcompCompositionDevice)
+        return bw->isDcomp() ? bw->dcomp().compositionDevice(bw->handle()) : nullptr;
     if (type == DcompVideoVisual)
         return bw->isDcomp() ? bw->dcomp().createBackgroundVisual(bw->handle()) : nullptr;
     switch (window->surfaceType()) {

@@ -41,6 +41,9 @@ public:
     // 这个窗口用的 D3D11 设备（应用方要用同一台设备建 composition swapchain）
     void *d3dDevice(HWND hwnd);
 
+    // 这个窗口用的 IDCompositionDevice：应用方改完 visual 需要自己 Commit
+    void *compositionDevice(HWND hwnd);
+
     void release();
 
 private:

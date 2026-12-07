@@ -144,6 +144,13 @@ void *MyDockDcomp::d3dDevice(HWND hwnd)
     return d->device.Get();
 }
 
+void *MyDockDcomp::compositionDevice(HWND hwnd)
+{
+    if (hwnd == nullptr || !ensureComposition(hwnd))
+        return nullptr;
+    return d->dcomp.Get();
+}
+
 bool MyDockDcomp::ensureSwapChain(const QSize &size)
 {
     if (d->swapChain && d->size == size)
