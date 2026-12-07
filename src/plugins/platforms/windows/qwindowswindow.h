@@ -312,6 +312,7 @@ public:
     static bool hasNoNativeFrame(HWND hwnd, Qt::WindowFlags flags);
     static bool setWindowLayered(HWND hwnd, Qt::WindowFlags flags, bool hasAlpha, qreal opacity);
     bool isLayered() const;
+    bool isDcomp() const;
 
     HDC getDC();
     void releaseDC();
@@ -499,7 +500,15 @@ inline void QWindowsWindow::destroyIcon()
 
 inline bool QWindowsWindow::isLayered() const
 {
-    return GetWindowLongPtr(m_data.hwnd, GWL_EXSTYLE) & WS_EX_LAYERED;
+    // my_dock fork：DComp 窗口（NOREDIRECTIONBITMAP）同样收不到 WM_PAINT，expose 逻辑
+    // 必须按分层窗口处理；真正的呈现由 QWindowsBackingStore::flush 里的 DComp 分支负责。
+    return GetWindowLongPtr(m_data.hwnd, GWL_EXSTYLE) & (WS_EX_LAYERED | WS_EX_NOREDIRECTIONBITMAP);
+}
+
+inline bool QWindowsWindow::isDcomp() const
+{
+    return format().hasAlpha()
+        && (GetWindowLongPtr(m_data.hwnd, GWL_EXSTYLE) & WS_EX_NOREDIRECTIONBITMAP);
 }
 
 QT_END_NAMESPACE

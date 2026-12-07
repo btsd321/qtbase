@@ -53,6 +53,16 @@ void QWindowsBackingStore::flush(QWindow *window, const QRegion &region,
 
     const bool hasAlpha = rw->format().hasAlpha();
     const Qt::WindowFlags flags = window->flags();
+
+    // my_dock fork：DComp 窗口（WS_EX_NOREDIRECTIONBITMAP）没有 redirection surface，
+    // 也没法用 UpdateLayeredWindow。位图经 DYNAMIC 纹理 + composition swapchain 以预乘
+    // alpha 呈现，只上传损坏区域所在的行。
+    if (rw->isDcomp()) {
+        const QRect dirtyRect = br.translated(offset);
+        if (!m_dcomp.present(rw->handle(), m_image->image(), m_image->image().size(), dirtyRect))
+            qCWarning(lcQpaBackingStore) << "DComp present failed";
+        return;
+    }
     // Note: This condition must be in sync with setWindowOpacity. FIXME: Improve this :)
     if (rw->isLayered() && hasAlpha && QWindowsWindow::hasNoNativeFrame(rw->handle(), flags)) {
         // Windows with alpha: Use blend function to update.

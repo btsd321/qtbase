@@ -10,6 +10,8 @@
 #include <qpa/qplatformbackingstore.h>
 #include <QtCore/qscopedpointer.h>
 
+#include "qwindowsdcomp.h"
+
 QT_BEGIN_NAMESPACE
 
 class QWindowsWindow;
@@ -34,6 +36,7 @@ public:
 
 private:
     QScopedPointer<QWindowsNativeImage> m_image;
+    MyDockDcomp m_dcomp;
     bool m_alphaNeedsFill;
 };
 

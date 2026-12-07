@@ -494,9 +494,17 @@ bool QWindowsWindow::hasNoNativeFrame(HWND hwnd, Qt::WindowFlags flags)
 bool QWindowsWindow::setWindowLayered(HWND hwnd, Qt::WindowFlags flags, bool hasAlpha, qreal opacity)
 {
     const LONG_PTR exStyle = GetWindowLongPtr(hwnd, GWL_EXSTYLE);
+    // my_dock fork：需要 per-pixel alpha 的无边框窗口改走 DirectComposition。
+    // 这类窗口带 WS_EX_NOREDIRECTIONBITMAP（没有 redirection surface），内容由
+    // composition swapchain 以预乘 alpha 呈现，因此不再使用 WS_EX_LAYERED 的
+    // UpdateLayeredWindow 位图路径。
+    if (hasAlpha && hasNoNativeFrame(hwnd, flags)) {
+        if (!(exStyle & WS_EX_NOREDIRECTIONBITMAP))
+            SetWindowLongPtr(hwnd, GWL_EXSTYLE, exStyle | WS_EX_NOREDIRECTIONBITMAP);
+        return false;
+    }
     // Native children are frameless by nature, so check for that as well.
-    const bool needsLayered = (flags & Qt::WindowTransparentForInput)
-        || (hasAlpha && hasNoNativeFrame(hwnd, flags)) || opacity < 1.0;
+    const bool needsLayered = (flags & Qt::WindowTransparentForInput) || opacity < 1.0;
     const bool isLayered = (exStyle & WS_EX_LAYERED);
     if (needsLayered != isLayered) {
         if (needsLayered) {
