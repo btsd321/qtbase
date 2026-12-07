@@ -65,8 +65,12 @@ public:
 
 QPlatformIntegration *QWindowsIntegrationPlugin::create(const QString& system, const QStringList& paramList, int &, char **)
 {
-    if (system.compare(system, "windows"_L1, Qt::CaseInsensitive) == 0)
+    // my_dock fork：插件元数据的 key 是 windowsdcomp（与 Qt 自带 windows 插件并存），
+    // 平台名也要接受它，否则 create() 返回空、Qt 报「found but could not load」
+    if (system.compare(system, "windows"_L1, Qt::CaseInsensitive) == 0
+        || system.compare(system, "windowsdcomp"_L1, Qt::CaseInsensitive) == 0) {
         return new QWindowsGdiIntegration(paramList);
+    }
     return nullptr;
 }
 
