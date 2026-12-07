@@ -511,8 +511,7 @@ inline bool QWindowsWindow::isLayered() const
 
 inline bool QWindowsWindow::isDcomp() const
 {
-    return format().hasAlpha()
-        && (GetWindowLongPtr(m_data.hwnd, GWL_EXSTYLE) & WS_EX_NOREDIRECTIONBITMAP);
+    return (GetWindowLongPtr(m_data.hwnd, GWL_EXSTYLE) & WS_EX_NOREDIRECTIONBITMAP) != 0;
 }
 
 QT_END_NAMESPACE

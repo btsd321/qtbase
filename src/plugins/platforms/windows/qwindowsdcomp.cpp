@@ -110,9 +110,15 @@ bool MyDockDcomp::ensureComposition(HWND hwnd)
         return false;
     }
     if (FAILED(d->dcomp->CreateVisual(&d->root)) || FAILED(d->dcomp->CreateVisual(&d->uiVisual))
-        || FAILED(d->target->SetRoot(d->root.Get()))
-        || FAILED(d->root->AddVisual(d->uiVisual.Get(), TRUE, nullptr))) {
+        || FAILED(d->target->SetRoot(d->root.Get()))) {
         qCWarning(lcQpaDcomp) << "DComp visual setup failed";
+        d->resetTarget();
+        return false;
+    }
+    // 只有一个子 visual 时顺序无关；insertAbove 与 referenceVisual 传 NULL 的组合语义不明确，
+    // 统一用「插到末尾」
+    if (FAILED(d->root->AddVisual(d->uiVisual.Get(), FALSE, nullptr))) {
+        qCWarning(lcQpaDcomp) << "AddVisual(ui) failed";
         d->resetTarget();
         return false;
     }

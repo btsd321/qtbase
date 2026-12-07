@@ -5,6 +5,9 @@
 #include <QtCore/qt_windows.h>
 #include <QtGui/qstylehints.h>
 
+#include <QDir>
+#include <QFile>
+
 #include "qwindowswindow.h"
 #include "qwindowscontext.h"
 #include "qwindowstheme.h"
@@ -498,7 +501,22 @@ bool QWindowsWindow::setWindowLayered(HWND hwnd, Qt::WindowFlags flags, bool has
     // 这类窗口带 WS_EX_NOREDIRECTIONBITMAP（没有 redirection surface），内容由
     // composition swapchain 以预乘 alpha 呈现，因此不再使用 WS_EX_LAYERED 的
     // UpdateLayeredWindow 位图路径。
-    if (hasAlpha && hasNoNativeFrame(hwnd, flags)) {
+    {
+        // 诊断：这条分支为什么进不来
+        wchar_t title[128] = {};
+        GetWindowTextW(hwnd, title, 127);
+        const QString dir = QDir(QDir::tempPath()).filePath(QStringLiteral("my_dock-perf"));
+        QDir().mkpath(dir);
+        QFile file(QDir(dir).filePath(QStringLiteral("dock-dcomp.log")));
+        if (file.open(QIODevice::WriteOnly | QIODevice::Append | QIODevice::Text)) {
+            file.write(QStringLiteral("plugin: setWindowLayered hasAlpha=%1 frameless=%2 title=%3\n")
+                           .arg(hasAlpha)
+                           .arg(bool(flags & Qt::FramelessWindowHint))
+                           .arg(QString::fromWCharArray(title))
+                           .toUtf8());
+        }
+    }
+    if (hasNoNativeFrame(hwnd, flags)) {
         if (!(exStyle & WS_EX_NOREDIRECTIONBITMAP))
             SetWindowLongPtr(hwnd, GWL_EXSTYLE, exStyle | WS_EX_NOREDIRECTIONBITMAP);
         return false;
@@ -861,6 +879,12 @@ void WindowCreationData::fromWindow(const QWindow *w, const Qt::WindowFlags flag
         // NOTE: WS_EX_TRANSPARENT flag can make mouse inputs fall through a layered window
         if (flagsIn & Qt::WindowTransparentForInput)
             exStyle |= WS_EX_TRANSPARENT;
+
+        // my_dock fork：需要 per-pixel alpha 的无边框顶层窗口直接建成 DComp 窗口。
+        // 必须在 CreateWindowEx 时带上这个样式；窗口建好后再加，DWM 已经给它分配了
+        // redirection surface，visual 会被窗口自己的表面盖住。
+        if (flags & Qt::FramelessWindowHint)
+            exStyle |= WS_EX_NOREDIRECTIONBITMAP;
 
         // Currently only compatible with D3D surfaces, use it with care.
         if (qEnvironmentVariableIntValue("QT_QPA_DISABLE_REDIRECTION_SURFACE"))
@@ -1852,6 +1876,20 @@ QWindowsWindowData
                                        const QWindowsWindowData &parameters,
                                        const QString &title)
 {
+    // 诊断：记录创建期的 format alpha 与 flags，确认透明窗口为什么没带 alpha
+    if (qEnvironmentVariableIntValue("MYDOCK_DOCK_LOG") == 1) {
+        const QString dir = QDir(QDir::tempPath()).filePath(QStringLiteral("my_dock-perf"));
+        QDir().mkpath(dir);
+        QFile file(QDir(dir).filePath(QStringLiteral("dock-dcomp.log")));
+        if (file.open(QIODevice::WriteOnly | QIODevice::Append | QIODevice::Text)) {
+            file.write(QStringLiteral("plugin: create title=%1 alphaBuf=%2 formatAlpha=%3 flags=0x%4\n")
+                           .arg(title)
+                           .arg(w->format().alphaBufferSize())
+                           .arg(w->format().hasAlpha())
+                           .arg(qulonglong(w->flags()), 0, 16)
+                           .toUtf8());
+        }
+    }
     WindowCreationData creationData;
     creationData.fromWindow(w, parameters.flags);
     QWindowsWindowData result = creationData.create(w, parameters, title);
